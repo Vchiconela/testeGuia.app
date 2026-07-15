@@ -12,9 +12,11 @@ print("🚀 [BACKEND] Servidor Flask inicializado com sucesso!")
 # ==========================================
 conn_str = (
     "DRIVER={ODBC Driver 17 for SQL Server};"
-    "SERVER=VANILSON\\SQLEXPRESS;"
-    "DATABASE=AgendaApp;"
-    "Trusted_Connection=yes;"
+    "SERVER=45.13.59.165\\SERVER2019C;"
+    "DATABASE=Infordata_agenda;"
+    "UID=idataweb;"
+    "PWD=123;"
+    "Encrypt=no;"
 )
 
 def get_connection():
