@@ -79,6 +79,8 @@ def ensure_activity_status_schema():
             cursor.execute("""
                 IF COL_LENGTH('Actividades', 'OrigemId') IS NULL
                     ALTER TABLE Actividades ADD OrigemId INT NULL;
+            """)
+            cursor.execute("""
                 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_Actividades_OrigemId')
                     CREATE UNIQUE INDEX UX_Actividades_OrigemId ON Actividades(OrigemId)
                     WHERE OrigemId IS NOT NULL;
