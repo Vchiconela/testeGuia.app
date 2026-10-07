@@ -1,0 +1,23 @@
+﻿# Ambientes virtuais e Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Arquivos de ambiente e senhas
+backend/.env
+
+# Arquivos ZIP e compactados
+*.zip
+
+# Pastas de build/dist
+frontend/build/
+frontend/dist/
+dist/
+
+# Logs e outros temporários
+*.log
+
+# Dependências do Node.js
+node_modules/
+*/node_modules/
