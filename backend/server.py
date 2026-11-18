@@ -588,6 +588,11 @@ def ensure_activity_status_schema():
             """)
 
             cursor.execute("""
+                IF COL_LENGTH('Actividades', 'Colaboradores') IS NULL
+                    ALTER TABLE Actividades ADD Colaboradores NVARCHAR(MAX) NULL;
+            """)
+
+            cursor.execute("""
                 IF COL_LENGTH('Actividades', 'Cliente') IS NULL
                     ALTER TABLE Actividades ADD Cliente NVARCHAR(255) NULL;
             """)
@@ -703,11 +708,11 @@ def utilizador_pode_alterar_atividade(
         == email_admin
     )
 
-    is_responsavel = (
-        str(nome or "").strip().casefold()
-        ==
-        str(colaborador_nome or "").strip().casefold()
-    )
+    try:
+        responsaveis = json.loads(colaborador_nome) if isinstance(colaborador_nome, str) and colaborador_nome.startswith("[") else [colaborador_nome]
+    except (TypeError, ValueError):
+        responsaveis = [colaborador_nome]
+    is_responsavel = str(nome or "").strip().casefold() in {str(p or "").strip().casefold() for p in responsaveis}
 
     if not is_admin and not is_responsavel:
 
@@ -749,7 +754,8 @@ def transportar_pendentes_para_semana_atual(conn):
             Cliente,
             DataAtividade,
             Estado,
-            OrigemId
+            OrigemId,
+            Colaboradores
         )
 
         SELECT
@@ -775,7 +781,8 @@ def transportar_pendentes_para_semana_atual(conn):
             ),
 
             a.Estado,
-            a.Id
+            a.Id,
+            a.Colaboradores
 
         FROM Actividades a
 
@@ -1504,7 +1511,8 @@ def listar_atividades():
                 DataAtividade,
                 Estado,
                 Subtarefas,
-                Cliente
+                Cliente,
+                Colaboradores
 
             FROM Actividades
 
@@ -1525,7 +1533,8 @@ def listar_atividades():
                 "DataAtividade": str(r[3]),
                 "Estado": r[4] or "Pendente",
                 "Subtarefas": r[5] or "[]",
-                "Cliente": r[6] or ""
+                "Cliente": r[6] or "",
+                "Colaboradores": r[7] or "[]"
             }
             for r in rows
         ])
@@ -1632,7 +1641,8 @@ def criar_atividade():
                 DataAtividade,
                 Estado,
                 Subtarefas,
-                Cliente
+                Cliente,
+                Colaboradores
             )
 
             VALUES (
@@ -1640,6 +1650,7 @@ def criar_atividade():
                 ?,
                 ?,
                 'Pendente',
+                ?,
                 ?,
                 ?
             )
@@ -1649,7 +1660,8 @@ def criar_atividade():
                 descricao,
                 data_atividade,
                 subtarefas,
-                (data.get("cliente") or data.get("Cliente") or "").strip()
+                (data.get("cliente") or data.get("Cliente") or "").strip(),
+                json.dumps(data.get("colaboradores") or [colaborador], ensure_ascii=False)
             )
         )
 
@@ -1832,7 +1844,8 @@ def atualizar_atividade(id):
                     ColaboradorNome,
                     Descricao,
                     DataAtividade,
-                    Subtarefas
+                    Subtarefas,
+                    Colaboradores
 
                 FROM Actividades
 
@@ -1855,13 +1868,19 @@ def atualizar_atividade(id):
                 utilizador_pode_alterar_atividade(
                     cursor,
                     actor_id,
-                    anterior[0]
+                    anterior[4] or json.dumps([anterior[0]])
                 )
             )
 
             if erro_autorizacao:
 
                 return erro_autorizacao
+
+            if _utilizador is None:
+                return jsonify({
+                    "success": False,
+                    "error": "Utilizador nao identificado"
+                }), 401
 
             autor = (
                 "Utilizador nao identificado"
@@ -1906,7 +1925,8 @@ def atualizar_atividade(id):
                     Descricao = ?,
                     DataAtividade = ?,
                     Subtarefas = ?,
-                    Cliente = ?
+                    Cliente = ?,
+                    Colaboradores = ?
 
                 WHERE Id = ?
                 """,
@@ -1916,6 +1936,10 @@ def atualizar_atividade(id):
                     data_atividade,
                     subtarefas,
                     (data.get("cliente") or data.get("Cliente") or "").strip(),
+                    (json.dumps(data.get("colaboradores") or [colaborador], ensure_ascii=False)
+                     if (str(_utilizador[3] or "").strip().casefold() in {"admin", "administrador", "administrator"}
+                         or str(_utilizador[2] or "").strip().casefold() == os.getenv("ADMIN_EMAIL", "vchiconela06@gmail.com").strip().casefold())
+                     else (anterior[4] or json.dumps([anterior[0]]))),
                     id
                 )
             )
@@ -2009,7 +2033,8 @@ def atualizar_estado_atividade(id):
                     ColaboradorNome,
                     Descricao,
                     DataAtividade,
-                    Estado
+                    Estado,
+                    Colaboradores
 
                 FROM Actividades
 
@@ -2034,7 +2059,7 @@ def atualizar_estado_atividade(id):
             ) = utilizador_pode_alterar_atividade(
                 cursor,
                 actor_id,
-                atividade[0]
+                atividade[4] or json.dumps([atividade[0]])
             )
 
             if erro_autorizacao:
@@ -2104,7 +2129,8 @@ def eliminar_atividade(id):
                 SELECT TOP 1
                     ColaboradorNome,
                     Descricao,
-                    DataAtividade
+                    DataAtividade,
+                    Colaboradores
 
                 FROM Actividades
 
@@ -2127,7 +2153,7 @@ def eliminar_atividade(id):
                 utilizador_pode_alterar_atividade(
                     cursor,
                     actor_id,
-                    atividade[0]
+                    atividade[3] or json.dumps([atividade[0]])
                 )
             )
 
