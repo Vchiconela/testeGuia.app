@@ -648,11 +648,21 @@ def normalizar_estado(value):
 # AUTORIZACAO
 # ============================================================
 
-def utilizador_pode_alterar_atividade(
-    cursor,
-    actor_id,
-    colaborador_nome
-):
+def nomes_da_atividade(responsavel, colaboradores):
+    if isinstance(colaboradores, str):
+        try:
+            colaboradores = json.loads(colaboradores)
+        except ValueError:
+            colaboradores = []
+    lista = colaboradores if isinstance(colaboradores, list) else []
+    nomes = {}
+    for nome in [responsavel, *lista]:
+        if isinstance(nome, str) and nome.strip():
+            nomes.setdefault(nome.strip().casefold(), nome.strip())
+    return list(nomes.values())
+
+
+def utilizador_pode_alterar_atividade(cursor, actor_id, responsavel, colaboradores=None):
 
     if actor_id is None:
 
@@ -708,13 +718,10 @@ def utilizador_pode_alterar_atividade(
         == email_admin
     )
 
-    try:
-        responsaveis = json.loads(colaborador_nome) if isinstance(colaborador_nome, str) and colaborador_nome.startswith("[") else [colaborador_nome]
-    except (TypeError, ValueError):
-        responsaveis = [colaborador_nome]
-    is_responsavel = str(nome or "").strip().casefold() in {str(p or "").strip().casefold() for p in responsaveis}
+    participantes = nomes_da_atividade(responsavel, colaboradores)
+    autorizado = str(nome or "").strip().casefold() in {p.casefold() for p in participantes}
 
-    if not is_admin and not is_responsavel:
+    if not is_admin and not autorizado:
 
         return None, (
             jsonify({
@@ -1661,7 +1668,7 @@ def criar_atividade():
                 data_atividade,
                 subtarefas,
                 (data.get("cliente") or data.get("Cliente") or "").strip(),
-                json.dumps(data.get("colaboradores") or [colaborador], ensure_ascii=False)
+                json.dumps(nomes_da_atividade(colaborador, data.get("colaboradores")), ensure_ascii=False)
             )
         )
 
@@ -1807,10 +1814,6 @@ def atualizar_atividade(id):
         data.get("DataAtividade")
     )
 
-    subtarefas = serializar_subtarefas(
-        data.get("subtarefas", data.get("Subtarefas", []))
-    )
-
     actor_id = data.get(
         "actorId"
     )
@@ -1845,7 +1848,8 @@ def atualizar_atividade(id):
                     Descricao,
                     DataAtividade,
                     Subtarefas,
-                    Colaboradores
+                    Colaboradores,
+                    Cliente
 
                 FROM Actividades
 
@@ -1868,7 +1872,7 @@ def atualizar_atividade(id):
                 utilizador_pode_alterar_atividade(
                     cursor,
                     actor_id,
-                    anterior[4] or json.dumps([anterior[0]])
+                    anterior[0]
                 )
             )
 
@@ -1881,6 +1885,21 @@ def atualizar_atividade(id):
                     "success": False,
                     "error": "Utilizador nao identificado"
                 }), 401
+
+            colaboradores = nomes_da_atividade(
+                anterior[0], data.get("colaboradores", anterior[4])
+            )
+            subtarefas = serializar_subtarefas(
+                data.get("subtarefas", data.get("Subtarefas", anterior[3]))
+            )
+            cliente = data.get("cliente", data.get("Cliente", anterior[5]))
+            if colaborador.strip().casefold() == anterior[0].strip().casefold():
+                colaborador = anterior[0]
+            else:
+                colaboradores = [
+                    nome for nome in colaboradores
+                    if nome.casefold() != anterior[0].strip().casefold()
+                ]
 
             autor = (
                 "Utilizador nao identificado"
@@ -1935,11 +1954,8 @@ def atualizar_atividade(id):
                     descricao,
                     data_atividade,
                     subtarefas,
-                    (data.get("cliente") or data.get("Cliente") or "").strip(),
-                    (json.dumps(data.get("colaboradores") or [colaborador], ensure_ascii=False)
-                     if (str(_utilizador[3] or "").strip().casefold() in {"admin", "administrador", "administrator"}
-                         or str(_utilizador[2] or "").strip().casefold() == os.getenv("ADMIN_EMAIL", "vchiconela06@gmail.com").strip().casefold())
-                     else (anterior[4] or json.dumps([anterior[0]]))),
+                    (cliente or "").strip(),
+                    json.dumps(nomes_da_atividade(colaborador, colaboradores), ensure_ascii=False),
                     id
                 )
             )
@@ -2059,7 +2075,8 @@ def atualizar_estado_atividade(id):
             ) = utilizador_pode_alterar_atividade(
                 cursor,
                 actor_id,
-                atividade[4] or json.dumps([atividade[0]])
+                atividade[0],
+                atividade[4]
             )
 
             if erro_autorizacao:
@@ -2153,7 +2170,7 @@ def eliminar_atividade(id):
                 utilizador_pode_alterar_atividade(
                     cursor,
                     actor_id,
-                    atividade[3] or json.dumps([atividade[0]])
+                    atividade[0]
                 )
             )
 
